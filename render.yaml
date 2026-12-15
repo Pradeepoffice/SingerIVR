@@ -25,10 +25,13 @@ services:
       # ---- Prompts ----
       - key: PROMPT_BASE_URL           # e.g. https://your-bucket.example.com/ivr
         sync: false
-      # Optional per-prompt overrides (full URLs). Add any you need in the
-      # dashboard: PROMPT_P00, PROMPT_P01, PROMPT_P02, PROMPT_P03_EN,
-      # PROMPT_P03_HI, PROMPT_P03_TE, PROMPT_P03_ML, PROMPT_P03_TA,
-      # PROMPT_INVALID, PROMPT_NO_INPUT, PROMPT_AGENTS_BUSY, PROMPT_TRANSFER
+      # Per-prompt URLs, add in the dashboard:
+      #   Menus:  PROMPT_P00, PROMPT_P01, PROMPT_P02,
+      #           PROMPT_P03_EN, PROMPT_P03_HI, PROMPT_P03_TE, PROMPT_P03_ML, PROMPT_P03_TA
+      #   System prompts, per language (_EN _HI _TE _ML _TA) or without suffix for all:
+      #           PROMPT_INVALID_*, PROMPT_NO_INPUT_*, PROMPT_EXCEED_*,
+      #           PROMPT_TRANSFER_*, PROMPT_HOLD_*, PROMPT_AGENTS_BUSY_*
+      # MAX_ATTEMPTS_ACTION = transfer (default) or hangup
 
       # ---- Agent routing ----
       - key: ROUTE_DEFAULT             # catch-all, e.g. +91XXXXXXXXXX or sip:queue@cc.example.com

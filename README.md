@@ -31,26 +31,40 @@ Customer calls 1800-103-3474  →  Plivo DID  →  Answer URL on Render
 
 ## Step 1: Put your prompts online
 
-Upload the recordings (mp3 or wav) to an HTTPS location that Plivo can download from
-without logging in. Default file names:
+Recordings: `.wav` (8 kHz, 16-bit PCM, mono is safest) or `.mp3`, on HTTPS, and
+downloadable without logging in (GitHub Pages works).
 
-| Prompt | Default file | Env var to override with a full URL |
-|---|---|---|
-| P00 Welcome | `P00_welcome.mp3` | `PROMPT_P00` |
-| P01 Caller type | `P01_caller_type.mp3` | `PROMPT_P01` |
-| P02 Language | `P02_language.mp3` | `PROMPT_P02` |
-| P03 English | `P03_service_EN.mp3` | `PROMPT_P03_EN` |
-| P03 Hindi | `P03_service_HI.mp3` | `PROMPT_P03_HI` |
-| P03 Telugu | `P03_service_TE.mp3` | `PROMPT_P03_TE` |
-| P03 Malayalam | `P03_service_ML.mp3` | `PROMPT_P03_ML` |
-| P03 Tamil | `P03_service_TA.mp3` | `PROMPT_P03_TA` |
-| Invalid option (optional) | — (English TTS used) | `PROMPT_INVALID` |
-| No input (optional) | — (English TTS used) | `PROMPT_NO_INPUT` |
-| Agents busy (optional) | — (English TTS used) | `PROMPT_AGENTS_BUSY` |
-| Please hold (optional) | — (silent) | `PROMPT_TRANSFER` |
+**Menu prompts:** one URL each.
 
-- **Files in one folder with these names:** set only `PROMPT_BASE_URL` (the folder URL).
-- **Files with their own URLs:** set the `PROMPT_*` variable for each one.
+| Key | Prompt |
+|---|---|
+| `PROMPT_P00` | Welcome |
+| `PROMPT_P01` | Customer / Dealer |
+| `PROMPT_P02` | Language selection |
+| `PROMPT_P03_EN` … `PROMPT_P03_TA` | Service menu in each language (`EN HI TE ML TA`) |
+
+**System prompts:** set them per language by adding `_EN`, `_HI`, `_TE`, `_ML` or `_TA`,
+or once for all languages with no suffix.
+
+| Key | When it plays |
+|---|---|
+| `PROMPT_INVALID_xx` | Wrong key pressed |
+| `PROMPT_NO_INPUT_xx` | No key pressed |
+| `PROMPT_EXCEED_xx` | After the last failed try (`MAX_ATTEMPTS`, default 3) |
+| `PROMPT_TRANSFER_xx` | Just before the transfer, e.g. "calls are recorded for quality" |
+| `PROMPT_HOLD_xx` | Loops to the caller while the agent's phone rings |
+| `PROMPT_AGENTS_BUSY_xx` | No agent answered |
+
+The app picks the recording in this order: the caller's language, then the version with no
+suffix, then English, then English text-to-speech. Before the caller has picked a language
+(P00–P02), English is used (change this with `DEFAULT_PROMPT_LANG`). So a Telugu caller
+hears the English "invalid" prompt until you add `PROMPT_INVALID_TE`.
+
+`MAX_ATTEMPTS_ACTION`: `transfer` (default) sends the caller to an agent after the Exceed
+prompt. `hangup` ends the call instead.
+
+Alternatively, put files named `P00_welcome.mp3`, `P03_service_HI.mp3` and so on in one
+folder and set only `PROMPT_BASE_URL` for the menu prompts.
 
 ## Step 2: Push to GitHub
 

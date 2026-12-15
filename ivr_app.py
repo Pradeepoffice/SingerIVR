@@ -66,20 +66,30 @@ DEFAULT_PROMPT_FILES = {
     "P01": "P01_caller_type.mp3",
     "P02": "P02_language.mp3",
     **{f"P03-{lang}": f"P03_service_{lang}.mp3" for lang in LANGUAGES.values()},
-    # Optional system prompts: no default file, English TTS fallback is used.
-    "INVALID": None,        # "Sorry, that is not a valid option."
-    "NO_INPUT": None,       # "We did not receive any input."
-    "AGENTS_BUSY": None,    # "All our agents are busy, please call again later."
-    "TRANSFER": None,       # "Please hold while we connect you."
 }
-PROMPTS = {pid: env("PROMPT_" + pid.replace("-", "_"), default or "")
-           for pid, default in DEFAULT_PROMPT_FILES.items()}
+
+# System prompts. Each can be set per language with PROMPT_<ID>_<LANG>
+# (e.g. PROMPT_INVALID_HI) and/or once for all languages with PROMPT_<ID>.
+# Lookup: caller's language -> generic -> English -> English text-to-speech.
+SYSTEM_PROMPTS = [
+    "INVALID",      # "Sorry, that is not a valid option."
+    "NO_INPUT",     # "We did not receive any input."
+    "EXCEED",       # "You have exceeded the maximum attempts" (played after the last failed try)
+    "TRANSFER",     # played just before transferring, e.g. "calls are recorded for quality"
+    "HOLD",         # played to the caller, looping, while the agent's phone rings
+    "AGENTS_BUSY",  # "All our agents are busy, please call again later."
+]
+
+# Language used for system prompts before the caller has chosen one (P00-P02).
+DEFAULT_PROMPT_LANG = env("DEFAULT_PROMPT_LANG", "EN")
+
+# What to do after MAX_ATTEMPTS failed tries: "transfer" to an agent, or "hangup".
+MAX_ATTEMPTS_ACTION = env("MAX_ATTEMPTS_ACTION", "transfer").lower()
 
 FALLBACK_TEXT = {
     "INVALID": "Sorry, that is not a valid option.",
     "NO_INPUT": "We did not receive any input.",
     "AGENTS_BUSY": "All our agents are busy right now. Please call again later. Thank you.",
-    "TRANSFER": None,  # no fallback: silent transfer if no recording
 }
 
 CALLER_TYPES = {"1": "customer", "2": "dealer"}
@@ -123,18 +133,31 @@ log = logging.getLogger("ivr")
 
 # ---------- helpers -------------------------------------------------------
 
-def prompt_url(prompt_id):
-    value = PROMPTS.get(prompt_id)
+def _absolute(value):
     if not value:
         return None
     return value if value.startswith("http") else f"{PROMPT_BASE_URL}/{value}"
 
 
-def add_prompt(parent, prompt_id):
-    """Play the recording, or speak the English fallback if none is configured."""
-    url = prompt_url(prompt_id)
+def prompt_url(prompt_id, lang=None):
+    """URL for a prompt, or None. Menu prompts (P00, P03-HI, ...) come from
+    PROMPT_<ID> or the default file name; system prompts are looked up per language."""
+    key = "PROMPT_" + prompt_id.replace("-", "_")
+    if prompt_id not in SYSTEM_PROMPTS:
+        return _absolute(env(key, DEFAULT_PROMPT_FILES.get(prompt_id) or ""))
+    lang = lang or DEFAULT_PROMPT_LANG
+    for candidate in (f"{key}_{lang}", key, f"{key}_EN"):
+        url = _absolute(env(candidate))
+        if url:
+            return url
+    return None
+
+
+def add_prompt(parent, prompt_id, lang=None, loop=None):
+    """Play the recording, or speak the English fallback text if none is configured."""
+    url = prompt_url(prompt_id, lang)
     if url:
-        parent.add(plivoxml.PlayElement(url))
+        parent.add(plivoxml.PlayElement(url, loop=loop))
     elif FALLBACK_TEXT.get(prompt_id):
         parent.add(plivoxml.SpeakElement(FALLBACK_TEXT[prompt_id]))
 
@@ -172,9 +195,15 @@ def menu(prompt_id, handler_path, attempt, **state):
 def retry_or_fallback(menu_path, attempt, reason, **state):
     """Wrong / missing key: replay the menu, or send to an agent after MAX_ATTEMPTS."""
     resp = plivoxml.ResponseElement()
-    add_prompt(resp, "NO_INPUT" if reason == "noinput" else "INVALID")
+    lang = state.get("lang")
+    add_prompt(resp, "NO_INPUT" if reason == "noinput" else "INVALID", lang)
     if attempt >= MAX_ATTEMPTS:
-        log.info("call=%s max attempts reached at %s, falling back", call_uuid(), menu_path)
+        log.info("call=%s max attempts reached at %s, action=%s",
+                 call_uuid(), menu_path, MAX_ATTEMPTS_ACTION)
+        add_prompt(resp, "EXCEED", lang)
+        if MAX_ATTEMPTS_ACTION == "hangup":
+            resp.add(plivoxml.HangupElement())
+            return xml(resp)
         return transfer(resp,
                         state.get("ct") or FALLBACK_CALLER_TYPE,
                         state.get("lang") or FALLBACK_LANGUAGE,
@@ -191,14 +220,15 @@ def transfer(resp, caller_type, lang, service):
 
     if not destinations:
         log.error("call=%s no ROUTE_* configured for %s/%s", call_uuid(), service, lang)
-        add_prompt(resp, "AGENTS_BUSY")
+        add_prompt(resp, "AGENTS_BUSY", lang)
         resp.add(plivoxml.HangupElement())
         return xml(resp)
 
-    add_prompt(resp, "TRANSFER")
+    add_prompt(resp, "TRANSFER", lang)
     dial = plivoxml.DialElement(
         action=url_for_step("/ivr/after-dial", lang=lang),
         method="POST",
+        dial_music=url_for_step("/ivr/hold", lang=lang) if prompt_url("HOLD", lang) else None,
         timeout=RING_TIMEOUT_SEC,
         caller_id=TRANSFER_CALLER_ID or request.values.get("From"),
         redirect=True,
@@ -325,8 +355,16 @@ def after_dial():
     log.info("call=%s dial ended status=%s", call_uuid(), status)
     resp = plivoxml.ResponseElement()
     if status != "completed":
-        add_prompt(resp, "AGENTS_BUSY")
+        add_prompt(resp, "AGENTS_BUSY", request.args.get("lang"))
     resp.add(plivoxml.HangupElement())
+    return xml(resp)
+
+
+@app.route("/ivr/hold", methods=["GET", "POST"])
+def hold():
+    """Plivo fetches this (dialMusic) and plays it to the caller while agents ring."""
+    resp = plivoxml.ResponseElement()
+    add_prompt(resp, "HOLD", request.args.get("lang"), loop=0)  # loop until answered
     return xml(resp)
 
 

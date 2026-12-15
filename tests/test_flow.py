@@ -88,3 +88,51 @@ def test_valid_plivo_signature_accepted(monkeypatch, client):
     r = client.post("/ivr/answer", data=CALL, headers={
         "X-Plivo-Signature-V3": sig, "X-Plivo-Signature-V3-Nonce": nonce})
     assert r.status_code == 200
+
+
+SINGER = "https://pradeepoffice.github.io/ivr-test-prompts-singer/"
+
+
+@pytest.fixture
+def singer(monkeypatch, client):
+    for k, f in {
+        "PROMPT_P00": "Singer_Welcome.wav", "PROMPT_P03_HI": "Singer_Menu_Option_Hindi.wav",
+        "PROMPT_INVALID_EN": "SInger_invalid_E.wav", "PROMPT_INVALID_HI": "Singer_invalid_H.wav",
+        "PROMPT_NO_INPUT_EN": "Singer_NoInput_E.wav", "PROMPT_NO_INPUT_HI": "Singer_NoInput_H.wav",
+        "PROMPT_EXCEED_EN": "Singer_Exceed_E.wav", "PROMPT_EXCEED_HI": "Singer_Exceed_H.wav",
+        "PROMPT_TRANSFER_EN": "Singer_Quality_English.wav", "PROMPT_TRANSFER_HI": "Singer_Quality_Hindi.wav",
+        "PROMPT_HOLD_EN": "SInger_Hold_Queue_English.wav", "PROMPT_HOLD_HI": "SInger_Hold_Queue_Hindi.wav",
+    }.items():
+        monkeypatch.setenv(k, SINGER + f)
+    return client
+
+
+def test_system_prompt_in_callers_language(singer):
+    body = post(singer, "/ivr/service/selected?attempt=1&ct=customer&lang=HI", Digits="7")
+    assert "Singer_invalid_H.wav" in body
+
+
+def test_system_prompt_english_before_language_chosen(singer):
+    body = post(singer, "/ivr/caller-type/selected?attempt=1", Digits="9")
+    assert "SInger_invalid_E.wav" in body
+
+
+def test_language_without_recording_falls_back_to_english(singer):
+    body = post(singer, "/ivr/service/selected?attempt=1&ct=customer&lang=TE")  # no key
+    assert "Singer_NoInput_E.wav" in body
+
+
+def test_exceed_then_transfer_with_quality_and_hold(singer):
+    body = post(singer, "/ivr/service/selected?attempt=3&ct=customer&lang=HI&noinput=1")
+    assert body.index("Singer_NoInput_H.wav") < body.index("Singer_Exceed_H.wav") \
+        < body.index("Singer_Quality_Hindi.wav") < body.index("<Dial")
+    assert 'dialMusic="https://plivo-ivr.onrender.com/ivr/hold?lang=HI"' in body
+    hold = post(singer, "/ivr/hold?lang=HI")
+    assert 'loop="0"' in hold and "SInger_Hold_Queue_Hindi.wav" in hold
+
+
+def test_exceed_then_hangup(singer, monkeypatch):
+    import ivr_app
+    monkeypatch.setattr(ivr_app, "MAX_ATTEMPTS_ACTION", "hangup")
+    body = post(singer, "/ivr/language/selected?attempt=3&ct=customer", Digits="9")
+    assert "Singer_Exceed_E.wav" in body and "<Hangup" in body and "<Dial" not in body
