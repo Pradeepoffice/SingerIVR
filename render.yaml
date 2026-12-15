@@ -1,0 +1,43 @@
+# Render Blueprint: Render reads this file when you choose New > Blueprint
+# and pick this GitHub repo. Values marked "sync: false" are asked for in the
+# Render dashboard when the blueprint is first applied (they are never stored
+# in git).
+services:
+  - type: web
+    name: plivo-ivr
+    runtime: python
+    region: singapore          # closest Render region to India
+    plan: starter              # don't use "free": it sleeps when idle and the first call times out
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn ivr_app:app --bind 0.0.0.0:$PORT --workers 2 --timeout 30
+    healthCheckPath: /health
+    autoDeploy: true           # redeploy on every push to the connected branch
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+
+      # ---- Plivo ----
+      - key: PLIVO_AUTH_TOKEN          # Plivo console > Overview > Auth Token
+        sync: false
+      - key: TRANSFER_CALLER_ID        # optional; empty = show the caller's number
+        sync: false
+
+      # ---- Prompts ----
+      - key: PROMPT_BASE_URL           # e.g. https://your-bucket.example.com/ivr
+        sync: false
+      # Optional per-prompt overrides (full URLs). Add any you need in the
+      # dashboard: PROMPT_P00, PROMPT_P01, PROMPT_P02, PROMPT_P03_EN,
+      # PROMPT_P03_HI, PROMPT_P03_TE, PROMPT_P03_ML, PROMPT_P03_TA,
+      # PROMPT_INVALID, PROMPT_NO_INPUT, PROMPT_AGENTS_BUSY, PROMPT_TRANSFER
+
+      # ---- Agent routing ----
+      - key: ROUTE_DEFAULT             # catch-all, e.g. +91XXXXXXXXXX or sip:queue@cc.example.com
+        sync: false
+      - key: ROUTE_COMPLAINT_REGISTRATION
+        sync: false
+      - key: ROUTE_COMPLAINT_STATUS
+        sync: false
+      - key: ROUTE_OTHER_ENQUIRY
+        sync: false
+      # Per-language overrides, add in the dashboard as needed, e.g.
+      # ROUTE_COMPLAINT_REGISTRATION_HI, ROUTE_OTHER_ENQUIRY_TA
