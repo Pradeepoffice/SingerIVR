@@ -136,3 +136,30 @@ def test_exceed_then_hangup(singer, monkeypatch):
     monkeypatch.setattr(ivr_app, "MAX_ATTEMPTS_ACTION", "hangup")
     body = post(singer, "/ivr/language/selected?attempt=3&ct=customer", Digits="9")
     assert "Singer_Exceed_E.wav" in body and "<Hangup" in body and "<Dial" not in body
+
+
+BOT = "https://doota-ext.int.meeshogcp.in/api/v1/calls/webhooks/plivo/inbound/routing/singer/cx"
+
+
+def test_url_route_hands_call_to_voicebot(singer, monkeypatch):
+    monkeypatch.setenv("ROUTE_DEFAULT", BOT)
+    monkeypatch.delenv("ROUTE_COMPLAINT_REGISTRATION", raising=False)
+    body = post(singer, "/ivr/service/selected?attempt=1&ct=dealer&lang=HI", Digits="1")
+    assert body.index("Singer_Quality_Hindi.wav") < body.index("<Redirect")
+    assert (f'<Redirect method="POST">{BOT}?ivr_caller_type=dealer&amp;ivr_language=HI'
+            '&amp;ivr_service=complaint_registration</Redirect>') in body
+    assert "<Dial" not in body and "<Hangup" not in body
+
+
+def test_url_route_without_context(singer, monkeypatch):
+    import ivr_app
+    monkeypatch.setenv("ROUTE_OTHER_ENQUIRY_TA", BOT)
+    monkeypatch.setattr(ivr_app, "HANDOFF_PASS_CONTEXT", False)
+    body = post(singer, "/ivr/service/selected?attempt=1&ct=customer&lang=TA", Digits="3")
+    assert f'<Redirect method="POST">{BOT}</Redirect>' in body
+
+
+def test_exceed_fallback_can_go_to_voicebot(singer, monkeypatch):
+    monkeypatch.setenv("ROUTE_DEFAULT", BOT)
+    body = post(singer, "/ivr/caller-type/selected?attempt=3&noinput=1")
+    assert "Singer_Exceed_E.wav" in body and f"{BOT}?ivr_caller_type=customer" in body

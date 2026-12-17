@@ -117,6 +117,13 @@ Services: `COMPLAINT_REGISTRATION`, `COMPLAINT_STATUS`, `OTHER_ENQUIRY`.
 Languages: `EN`, `HI`, `TE`, `ML`, `TA`.
 To ring several agents at once, separate them with commas: `+9198…,+9199…`.
 
+**Hand the call to a voicebot:** set a route to its Plivo webhook URL, for example
+`ROUTE_DEFAULT=https://doota-ext.int.meeshogcp.in/api/v1/calls/webhooks/plivo/inbound/routing/singer/cx`.
+The IVR plays the transfer prompt, then sends Plivo a `<Redirect>` to that URL. Plivo POSTs the
+usual call parameters (CallUUID, From, To, …) there and runs the XML it returns. The IVR adds
+`ivr_caller_type`, `ivr_language` and `ivr_service` to the URL as query parameters. Set
+`HANDOFF_PASS_CONTEXT=false` to send the URL unchanged. A URL route takes one URL, with no commas.
+
 Changing a variable restarts the service. No code change is needed.
 
 ## Step 4: Connect the Plivo DID

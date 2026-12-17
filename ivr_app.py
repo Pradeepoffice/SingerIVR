@@ -103,7 +103,10 @@ SERVICES = {           # key pressed at P03 -> service code
 # Transfer destinations.
 #   "sip:..."  -> SIP endpoint / contact-centre queue (gets X-PH-* headers)
 #   "+91..."   -> phone number
+#   "https://..." -> hand the call to another Plivo webhook (e.g. a voicebot):
+#                 Plivo is redirected there and runs the XML it returns
 #   several, comma-separated -> ring together, first to answer gets the call
+#                 (numbers / SIP only; a URL route takes a single URL)
 #
 # Lookup order for a call:
 #   1. ROUTE_<SERVICE>_<LANG>   e.g. ROUTE_COMPLAINT_REGISTRATION_HI
@@ -114,6 +117,10 @@ def route_for(service, lang):
             or env(f"ROUTE_{service.upper()}")
             or env("ROUTE_DEFAULT"))
 
+
+# When a route is a URL, add the IVR's choices to it as query parameters
+# (ivr_caller_type, ivr_language, ivr_service) so the voicebot can use them.
+HANDOFF_PASS_CONTEXT = env("HANDOFF_PASS_CONTEXT", "true").lower() in ("1", "true", "yes")
 
 # Where a caller goes after failing a menu MAX_ATTEMPTS times.
 FALLBACK_SERVICE = "other_enquiry"
@@ -225,6 +232,11 @@ def transfer(resp, caller_type, lang, service):
         return xml(resp)
 
     add_prompt(resp, "TRANSFER", lang)
+
+    first = destinations.split(",")[0].strip()
+    if first.startswith(("https://", "http://")):
+        return handoff(resp, first, caller_type, lang, service)
+
     dial = plivoxml.DialElement(
         action=url_for_step("/ivr/after-dial", lang=lang),
         method="POST",
@@ -242,6 +254,19 @@ def transfer(resp, caller_type, lang, service):
         else:
             dial.add(plivoxml.NumberElement(dest))
     resp.add(dial)
+    return xml(resp)
+
+
+def handoff(resp, url, caller_type, lang, service):
+    """Pass the live call to another Plivo webhook (e.g. a voicebot). Plivo POSTs
+    the usual call parameters (CallUUID, From, To, ...) to that URL and runs the
+    XML it returns; the IVR is out of the call from here on."""
+    if HANDOFF_PASS_CONTEXT:
+        context = urlencode({"ivr_caller_type": caller_type, "ivr_language": lang,
+                             "ivr_service": service})
+        url = f"{url}{'&' if '?' in url else '?'}{context}"
+    log.info("call=%s handoff -> %s", call_uuid(), url)
+    resp.add(plivoxml.RedirectElement(url, method="POST"))
     return xml(resp)
 
 
